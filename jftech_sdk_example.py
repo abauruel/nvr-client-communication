@@ -58,7 +58,7 @@ EXCMD_DOWNLOAD_DATA = 1020  # Não usado neste SDK
 EMSG_DOWNLOAD_DATA_CHUNK = 1426  # REAL message ID para chunks de download! (0x0592)
                                  # Cada chunk tem ~32KB (32768 bytes)
                                  # Descoberto através de logging de todos os callbacks
-
+ESXSDK_DEV_SET_SYS_CONFIG = 12102  # Sincronização de tempo e configuração do sistema
 # Estado de mídia
 EState_Media_DataEnd = 0
 EState_Media_NetDisConnect = 1
@@ -152,6 +152,12 @@ class XCloudSDK:
         # XCloudSDK_Device_StopMediaPlay
         self.sdk.XCloudSDK_Device_StopMediaPlay.argtypes = [ctypes.c_int]
         self.sdk.XCloudSDK_Device_StopMediaPlay.restype = ctypes.c_int
+        
+        # XCloudSDK_Device_DevSynTime
+        self.sdk.XCloudSDK_Device_DevSynTime.argtypes = [
+            ctypes.c_int, ctypes.c_char_p, ctypes.c_char_p, ctypes.c_int
+        ]
+        self.sdk.XCloudSDK_Device_DevSynTime.restype = ctypes.c_int
     
     def _message_callback(self, hObject, nMsgId, nParam1, nParam2, nParam3,
                           szString, pObject, lParam, nSeq, pUserData, pMsg):
@@ -278,6 +284,13 @@ class XCloudSDK:
                         print(f"❌ Erro ao salvar dados (1426): {e}")
                         import traceback
                         traceback.print_exc()
+        
+        elif nMsgId == ESXSDK_DEV_SET_SYS_CONFIG:
+            # Sincronização de tempo e configuração do sistema
+            if nParam1 >= 0:
+                print(f"✓ Sincronização de tempo bem-sucedida")
+            else:
+                print(f"✗ Falha ao sincronizar tempo: erro {nParam1}")
                 
         return 0
     
@@ -446,6 +459,49 @@ class XCloudSDK:
             print(f"✗ Falha ao iniciar download: {result}")
             return 0
     
+    def sync_device_time(self, device_id: str, time_str: Optional[str] = None):
+        """
+        Sincroniza a hora do dispositivo
+        
+        Args:
+            device_id: ID do dispositivo (SN ou IP:Port)
+            time_str: Hora para sincronizar no formato "YYYY-MM-DD HH:MM:SS"
+                     Se None, usa a hora atual do sistema
+        
+        Returns:
+            bool: True se bem-sucedido, False caso contrário
+        """
+        # Se não especificado, usar hora atual
+        if time_str is None:
+            from datetime import datetime
+            time_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        
+        # Validar formato da hora
+        try:
+            # Validar se está no formato correto
+            datetime.strptime(time_str, "%Y-%m-%d %H:%M:%S")
+        except ValueError:
+            print(f"✗ Formato de hora inválido: {time_str}")
+            print(f"  Use o formato: YYYY-MM-DD HH:MM:SS")
+            print(f"  Exemplo: 2026-02-05 14:30:00")
+            return False
+        
+        print(f"⏳ Sincronizando hora do dispositivo para: {time_str}")
+        
+        result = self.sdk.XCloudSDK_Device_DevSynTime(
+            self.h_user,
+            device_id.encode('utf-8'),
+            time_str.encode('utf-8'),
+            0  # nSeq
+        )
+        
+        if result >= 0:
+            print(f"✓ Comando de sincronização de hora enviado")
+            return True
+        else:
+            print(f"✗ Falha ao enviar comando de sincronização: {result}")
+            return False
+    
     def logout_device(self, device_id: str):
         """Faz logout do dispositivo"""
         result = self.sdk.XCloudSDK_Device_DevLogout(device_id.encode('utf-8'))
@@ -579,6 +635,8 @@ def main():
         if not sdk.login_device(device_id):
             return
         
+        
+
         # 4. Buscar gravações
         print("\n" + "=" * 60)
         print("BUSCANDO GRAVAÇÕES")
